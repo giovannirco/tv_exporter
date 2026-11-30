@@ -1,0 +1,5 @@
+/tv_exporter
+/dist/
+*.key
+config.yaml
+coverage.out
