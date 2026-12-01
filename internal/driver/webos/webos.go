@@ -82,7 +82,7 @@ func (c *Client) connection(ctx context.Context) (*conn, error) {
 	if c.conn != nil && c.conn.alive() {
 		return c.conn, nil
 	}
-	c.conn = nil
+	_ = c.dropConnection()
 	if wait := time.Until(c.nextDial); wait > 0 {
 		return nil, fmt.Errorf("%w: backing off, next attempt in %s", driver.ErrUnavailable, wait.Round(time.Millisecond))
 	}
