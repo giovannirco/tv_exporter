@@ -3,7 +3,10 @@ package webos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 
 	"github.com/giovannirco/tv_exporter/internal/driver"
 )
@@ -15,6 +18,12 @@ const (
 	uriAudioStatus   = "audio/getStatus"
 	uriSoftwareInfo  = "com.webos.service.update/getCurrentSWInformation"
 	uriSystemInfo    = "system/getSystemInfo"
+)
+
+var (
+	errTVReply = errors.New("tv replied with an error")
+
+	powerStatesOff = []string{"Power Off", "Suspend", "Active Standby"}
 )
 
 func readState(ctx context.Context, c *conn) (driver.State, error) {
@@ -36,6 +45,10 @@ func query[T any](ctx context.Context, c *conn, uri string) (*T, error) {
 		return nil, err
 	}
 	payload, err := parseReply[T](reply)
+	if errors.Is(err, errTVReply) {
+		slog.Debug("webos field not reported", "uri", uri, "err", err)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("request %s: %w", uri, err)
 	}
@@ -43,6 +56,18 @@ func query[T any](ctx context.Context, c *conn, uri string) (*T, error) {
 }
 
 func parseReply[T any](reply message) (*T, error) {
+	if reply.Type == "error" {
+		return nil, fmt.Errorf("%w: %s", errTVReply, reply.Error)
+	}
+	var status struct {
+		ReturnValue *bool `json:"returnValue"`
+	}
+	if err := json.Unmarshal(reply.Payload, &status); err != nil {
+		return nil, fmt.Errorf("malformed reply: %w", err)
+	}
+	if status.ReturnValue != nil && !*status.ReturnValue {
+		return nil, fmt.Errorf("%w: returnValue false", errTVReply)
+	}
 	var payload T
 	if err := json.Unmarshal(reply.Payload, &payload); err != nil {
 		return nil, fmt.Errorf("malformed reply: %w", err)
@@ -57,7 +82,8 @@ func readPower(ctx context.Context, c *conn, s *driver.State) error {
 	if err != nil || p == nil || p.State == "" {
 		return err
 	}
-	screenOn := true
+	on := !slices.Contains(powerStatesOff, p.State)
+	screenOn := on && p.State != "Screen Off"
 	s.PowerState = &p.State
 	s.ScreenOn = &screenOn
 	return nil
@@ -76,6 +102,7 @@ func readForegroundApp(ctx context.Context, c *conn, s *driver.State) error {
 
 func readVolume(ctx context.Context, c *conn, s *driver.State) error {
 	p, err := query[struct {
+		Volume       *int `json:"volume"`
 		VolumeStatus *struct {
 			Volume *int `json:"volume"`
 		} `json:"volumeStatus"`
@@ -83,7 +110,10 @@ func readVolume(ctx context.Context, c *conn, s *driver.State) error {
 	if err != nil || p == nil {
 		return err
 	}
-	s.VolumePercent = p.VolumeStatus.Volume
+	s.VolumePercent = p.Volume
+	if p.VolumeStatus != nil {
+		s.VolumePercent = p.VolumeStatus.Volume
+	}
 	return nil
 }
 

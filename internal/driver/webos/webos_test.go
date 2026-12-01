@@ -114,3 +114,74 @@ func assertInt(t *testing.T, name string, got *int, want int) {
 		t.Errorf("%s = %d, want %d", name, *got, want)
 	}
 }
+
+func TestSnapshotDerivesScreenFromPowerState(t *testing.T) {
+	cases := map[string]bool{
+		"Active":         true,
+		"Screen Saver":   true,
+		"Screen Off":     false,
+		"Active Standby": false,
+		"Suspend":        false,
+		"Power Off":      false,
+	}
+	for powerState, wantScreen := range cases {
+		t.Run(powerState, func(t *testing.T) {
+			tv := webostest.NewTLS(t)
+			tv.SetResponse("com.webos.service.tvpower/power/getPowerState", map[string]any{"state": powerState, "returnValue": true})
+			c := newClient(t, options(tv, webostest.ClientKey))
+
+			state := mustSnapshot(t, c)
+
+			assertString(t, "PowerState", state.PowerState, powerState)
+			assertBool(t, "ScreenOn", state.ScreenOn, wantScreen)
+		})
+	}
+}
+
+func TestSnapshotReadsTopLevelVolumeOfOlderFirmware(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.SetResponse("audio/getVolume", map[string]any{"volume": 21, "supportvolume": false, "returnValue": true})
+	c := newClient(t, options(tv, webostest.ClientKey))
+
+	state := mustSnapshot(t, c)
+
+	assertInt(t, "VolumePercent", state.VolumePercent, 21)
+}
+
+func TestSnapshotOmitsFieldTheTVAnswersWithAnError(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.SetResponse("com.webos.service.tvpower/power/getPowerState", nil)
+	c := newClient(t, options(tv, webostest.ClientKey))
+
+	state := mustSnapshot(t, c)
+
+	if state.PowerState != nil || state.ScreenOn != nil {
+		t.Errorf("PowerState = %v ScreenOn = %v, want both nil", state.PowerState, state.ScreenOn)
+	}
+	assertInt(t, "VolumePercent", state.VolumePercent, 10)
+	assertString(t, "Model", state.Model, "OLED55C1")
+}
+
+func TestSnapshotOmitsFieldWhenReturnValueIsFalse(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.SetResponse("audio/getStatus", map[string]any{"returnValue": false, "errorText": "not supported"})
+	c := newClient(t, options(tv, webostest.ClientKey))
+
+	state := mustSnapshot(t, c)
+
+	if state.Muted != nil {
+		t.Errorf("Muted = %v, want nil", *state.Muted)
+	}
+}
+
+func TestSnapshotOmitsEmptyForegroundApp(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.SetResponse("com.webos.applicationManager/getForegroundAppInfo", map[string]any{"appId": "", "returnValue": true})
+	c := newClient(t, options(tv, webostest.ClientKey))
+
+	state := mustSnapshot(t, c)
+
+	if state.ForegroundApp != nil {
+		t.Errorf("ForegroundApp = %q, want nil", *state.ForegroundApp)
+	}
+}
