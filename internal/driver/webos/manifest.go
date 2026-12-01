@@ -1,5 +1,7 @@
 package webos
 
+import "slices"
+
 const manifestSignature = "eyJhbGdvcml0aG0iOiJSU0EtU0hBMjU2Iiwia2V5SWQiOiJ0ZXN0LXNpZ25pbm" +
 	"ctY2VydCIsInNpZ25hdHVyZVZlcnNpb24iOjF9.hrVRgjCwXVvE2OOSpDZ58hR" +
 	"+59aFNwYDyjQgKk3auukd7pcegmE2CzPCa0bJ0ZsRAcKkCTJrWo5iDzNhMBWRy" +
@@ -58,11 +60,15 @@ var manifestSignedPermissions = []string{
 	"READ_TV_CURRENT_TIME",
 }
 
-func registerPayload(clientKey string) map[string]any {
+func registerPayload(clientKey string, signed bool) map[string]any {
+	m := signedManifest()
+	if !signed {
+		m = unsignedManifest()
+	}
 	payload := map[string]any{
 		"forcePairing": false,
 		"pairingType":  "PROMPT",
-		"manifest":     signedManifest(),
+		"manifest":     m,
 	}
 	if clientKey != "" {
 		payload["client-key"] = clientKey
@@ -85,5 +91,15 @@ func signedManifest() map[string]any {
 			"serial":               "2f930e2d2cfe083771f68e4fe7bb07",
 			"vendorId":             "com.lge",
 		},
+	}
+}
+
+func unsignedManifest() map[string]any {
+	permissions := slices.Concat(manifestPermissions, manifestSignedPermissions)
+	slices.Sort(permissions)
+	return map[string]any{
+		"appVersion":      "1.1",
+		"manifestVersion": 1,
+		"permissions":     slices.Compact(permissions),
 	}
 }

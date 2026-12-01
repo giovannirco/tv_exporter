@@ -3,6 +3,7 @@ package webos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -26,15 +27,17 @@ type Options struct {
 type Client struct {
 	opts Options
 
-	mu   sync.Mutex
-	conn *conn
+	mu          sync.Mutex
+	conn        *conn
+	signed      bool
+	keyRejected bool
 }
 
 var _ driver.Driver = (*Client)(nil)
 
 // New returns a Client that connects on the first Snapshot.
 func New(opts Options) *Client {
-	return &Client{opts: opts}
+	return &Client{opts: opts, signed: true}
 }
 
 // Snapshot reads the TV's current state, connecting first if needed.
@@ -62,15 +65,23 @@ func (c *Client) Close() error {
 }
 
 func (c *Client) connection(ctx context.Context) (*conn, error) {
-	if c.conn != nil {
+	if c.keyRejected {
+		return nil, ErrKeyRejected
+	}
+	if c.conn != nil && c.conn.alive() {
 		return c.conn, nil
 	}
+	c.conn = nil
 	ws, err := dial(ctx, c.opts.Host, c.opts.Port, c.opts.TLS)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := handshake(ctx, ws, c.opts.ClientKey); err != nil {
+	reg := &registration{clientKey: c.opts.ClientKey, signed: c.signed}
+	_, err = handshake(ctx, ws, reg)
+	c.signed = reg.signed
+	if err != nil {
 		_ = ws.CloseNow()
+		c.keyRejected = errors.Is(err, ErrKeyRejected)
 		return nil, fmt.Errorf("connect: %w", err)
 	}
 	c.conn = startConn(ws)

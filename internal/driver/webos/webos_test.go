@@ -2,6 +2,8 @@ package webos_test
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -184,4 +186,99 @@ func TestSnapshotOmitsEmptyForegroundApp(t *testing.T) {
 	if state.ForegroundApp != nil {
 		t.Errorf("ForegroundApp = %q, want nil", *state.ForegroundApp)
 	}
+}
+
+func TestSnapshotRetriesUnsignedManifestAndRemembersIt(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.SetRejectSigned(true)
+	c := newClient(t, options(tv, webostest.ClientKey))
+
+	mustSnapshot(t, c)
+	tv.DropConnections()
+	snapshotUntilOK(t, c)
+
+	regs := registrations(tv)
+	if len(regs) != 3 {
+		t.Fatalf("registrations = %d, want 3 (signed, unsigned, unsigned)", len(regs))
+	}
+	if _, signed := manifest(regs[0])["signatures"]; !signed {
+		t.Error("first registration is not signed")
+	}
+	for _, reg := range regs[1:] {
+		m := manifest(reg)
+		if _, signed := m["signatures"]; signed {
+			t.Error("retry still carries signatures")
+		}
+		if _, ok := m["signed"]; ok {
+			t.Error("retry still carries the signed block")
+		}
+		if !slices.Contains(permissions(m), "READ_UPDATE_INFO") {
+			t.Error("unsigned manifest lacks the signed permissions")
+		}
+	}
+}
+
+func TestSnapshotFailsForAKeyTheTVDoesNotKnowAndStopsTrying(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.SetPairing(webostest.PairingIgnore, 0)
+	c := newClient(t, options(tv, "wrong-key"))
+
+	_, err := snapshot(t, c)
+	if !errors.Is(err, webos.ErrKeyRejected) {
+		t.Fatalf("first Snapshot error = %v, want ErrKeyRejected", err)
+	}
+	_, err = snapshot(t, c)
+	if !errors.Is(err, webos.ErrKeyRejected) {
+		t.Fatalf("second Snapshot error = %v, want ErrKeyRejected", err)
+	}
+	if tv.Connections() != 1 {
+		t.Errorf("connections = %d, want 1: a rejected key must not prompt the tv again", tv.Connections())
+	}
+}
+
+func TestSnapshotTreatsRegistrationErrorWithKeyAsTransient(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.SetBooting(true)
+	c := newClient(t, options(tv, webostest.ClientKey))
+
+	_, err := snapshot(t, c)
+	if err == nil {
+		t.Fatal("Snapshot succeeded while the tv is booting")
+	}
+	if errors.Is(err, webos.ErrKeyRejected) || errors.Is(err, driver.ErrUnavailable) {
+		t.Fatalf("error = %v, want a plain registration error", err)
+	}
+
+	tv.SetBooting(false)
+	snapshotUntilOK(t, c)
+}
+
+func snapshotUntilOK(t *testing.T, c *webos.Client) driver.State {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		state, err := snapshot(t, c)
+		if err == nil {
+			return state
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Snapshot never succeeded, last error: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func manifest(m webostest.Message) map[string]any {
+	out, _ := m.Payload["manifest"].(map[string]any)
+	return out
+}
+
+func permissions(m map[string]any) []string {
+	raw, _ := m["permissions"].([]any)
+	out := make([]string, 0, len(raw))
+	for _, p := range raw {
+		s, _ := p.(string)
+		out = append(out, s)
+	}
+	return out
 }
