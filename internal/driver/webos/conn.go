@@ -130,7 +130,7 @@ func (c *conn) alive() bool {
 
 func (c *conn) close() error {
 	c.fail(errors.New("closed by client"))
-	return c.ws.Close(websocket.StatusNormalClosure, "")
+	return c.ws.CloseNow()
 }
 
 func (c *conn) request(ctx context.Context, uri string) (message, error) {

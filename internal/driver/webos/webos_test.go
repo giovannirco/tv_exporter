@@ -469,3 +469,23 @@ func TestSnapshotReusesTheConnection(t *testing.T) {
 		t.Errorf("connections = %d, want 1", tv.Connections())
 	}
 }
+
+func TestSnapshotDoesNotWaitOnAHungTVToCloseTheConnection(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	opts := options(tv, webostest.ClientKey)
+	opts.RequestTimeout = 100 * time.Millisecond
+	c := newClient(t, opts)
+	mustSnapshot(t, c)
+
+	tv.SetFrozen(true)
+	start := time.Now()
+	_, err := snapshot(t, c)
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("Snapshot succeeded on a hung tv")
+	}
+	if elapsed > time.Second {
+		t.Errorf("Snapshot took %s, want it bounded by the 100ms request timeout", elapsed)
+	}
+}

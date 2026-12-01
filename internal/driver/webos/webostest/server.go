@@ -5,6 +5,7 @@ package webostest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,8 @@ type Server struct {
 	pairingDelay time.Duration
 	rejectSigned bool
 	booting      bool
+	frozen       bool
+	released     chan struct{}
 	received     []Message
 	connections  int
 	active       map[*websocket.Conn]bool
@@ -97,7 +100,7 @@ func New(t testing.TB) *Server {
 }
 
 func newServer() *Server {
-	return &Server{responses: DefaultResponses(), active: map[*websocket.Conn]bool{}}
+	return &Server{responses: DefaultResponses(), active: map[*websocket.Conn]bool{}, released: make(chan struct{})}
 }
 
 // Host returns the address the fake TV listens on.
@@ -115,6 +118,7 @@ func (s *Server) Port() int {
 
 // Close stops the fake TV.
 func (s *Server) Close() {
+	close(s.released)
 	s.DropConnections()
 	s.srv.Close()
 }
@@ -154,6 +158,14 @@ func (s *Server) SetBooting(booting bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.booting = booting
+}
+
+// SetFrozen makes the TV stop reading and answering once it gets a request,
+// like a TV that hangs with the connection open.
+func (s *Server) SetFrozen(frozen bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.frozen = frozen
 }
 
 // Connections returns how many websocket connections the TV accepted.
@@ -275,7 +287,12 @@ func (s *Server) request(ctx context.Context, conn *websocket.Conn, msg Message)
 	uri := strings.TrimPrefix(msg.URI, uriPrefix)
 	s.mu.Lock()
 	payload, ok := s.responses[uri]
+	frozen := s.frozen
 	s.mu.Unlock()
+	if frozen {
+		<-s.released
+		return errors.New("frozen")
+	}
 	switch {
 	case !ok:
 		return nil

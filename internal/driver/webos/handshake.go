@@ -13,9 +13,7 @@ const registerID = "register_0"
 
 var errRegistration = errors.New("registration failed")
 
-// ErrKeyRejected means the TV asked for pairing instead of accepting the
-// configured client key. The client does not retry: each try would show a
-// pairing prompt on the screen.
+// ErrKeyRejected means the TV asked for pairing instead of accepting the key.
 var ErrKeyRejected = errors.New("client key rejected by the tv, pair again")
 
 // ErrPairingRejected means the person declined the pairing prompt on the TV.
