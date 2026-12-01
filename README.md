@@ -114,7 +114,7 @@ Only `tv_up`, `tv_snapshot_duration_seconds`, `tv_snapshot_errors_total` and
 a TV is down.
 
 On webOS, `state` is the TV's own power state string, for example `Active`,
-`Screen Off`, `Screen Saver`, `Active Standby`, `Suspend` or `Power Off`.
+`Screen Off`, `Active Standby`, `Suspend` or `Power Off`.
 `tv_screen_on` is 0 for `Screen Off`, `Active Standby`, `Suspend` and
 `Power Off`. `app` is the webOS app id, for example `com.webos.app.hdmi1`.
 
