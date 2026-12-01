@@ -10,9 +10,12 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/giovannirco/tv_exporter/internal/driver"
 )
 
 const readLimit = 1 << 20
@@ -44,7 +47,9 @@ type conn struct {
 	err     error
 }
 
-func dial(ctx context.Context, host string, port int, useTLS bool) (*websocket.Conn, error) {
+func dial(ctx context.Context, host string, port int, useTLS bool, timeout time.Duration) (*websocket.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	scheme := "ws"
 	client := http.DefaultClient
 	if useTLS {
@@ -56,7 +61,7 @@ func dial(ctx context.Context, host string, port int, useTLS bool) (*websocket.C
 	url := fmt.Sprintf("%s://%s/", scheme, net.JoinHostPort(host, strconv.Itoa(port)))
 	ws, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: client})
 	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", url, err)
+		return nil, fmt.Errorf("%w: dial %s: %w", driver.ErrUnavailable, url, err)
 	}
 	ws.SetReadLimit(readLimit)
 	return ws, nil

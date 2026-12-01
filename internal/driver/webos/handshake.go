@@ -18,6 +18,9 @@ var errRegistration = errors.New("registration failed")
 // pairing prompt on the screen.
 var ErrKeyRejected = errors.New("client key rejected by the tv, pair again")
 
+// ErrPairingRejected means the person declined the pairing prompt on the TV.
+var ErrPairingRejected = errors.New("pairing rejected on the tv")
+
 type registration struct {
 	clientKey     string
 	signed        bool
@@ -121,7 +124,7 @@ func awaitPrompt(ctx context.Context, ws *websocket.Conn, reg *registration) (st
 		return "", fmt.Errorf("waiting for the pairing prompt: %w", err)
 	}
 	if reply.Type == "error" {
-		return "", fmt.Errorf("%w: %s", errRegistration, reply.Error)
+		return "", fmt.Errorf("%w: %s", ErrPairingRejected, reply.Error)
 	}
 	return registeredKey(reply)
 }

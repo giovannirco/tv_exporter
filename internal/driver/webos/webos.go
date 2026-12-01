@@ -97,11 +97,9 @@ func (c *Client) connection(ctx context.Context) (*conn, error) {
 }
 
 func (c *Client) connect(ctx context.Context) (*conn, error) {
-	dialCtx, cancel := context.WithTimeout(ctx, c.opts.DialTimeout)
-	defer cancel()
-	ws, err := dial(dialCtx, c.opts.Host, c.opts.Port, c.opts.TLS)
+	ws, err := dial(ctx, c.opts.Host, c.opts.Port, c.opts.TLS, c.opts.DialTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", driver.ErrUnavailable, err)
+		return nil, err
 	}
 
 	handshakeCtx, cancel := context.WithTimeout(ctx, c.opts.RequestTimeout)
