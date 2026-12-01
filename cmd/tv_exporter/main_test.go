@@ -180,8 +180,8 @@ tvs:
 			if code != 1 {
 				t.Errorf("exit code = %d, want 1", code)
 			}
-			if stderr.Len() == 0 {
-				t.Error("no message on stderr")
+			if !strings.HasPrefix(stderr.String(), "startup failed: ") {
+				t.Errorf("stderr = %q, want a plain startup failed message", stderr.String())
 			}
 		})
 	}

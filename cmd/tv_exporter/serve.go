@@ -57,19 +57,19 @@ func serve(ctx context.Context, configPath string, timeout time.Duration, listen
 
 	cfg, err := config.Load(configPath, slices.Sorted(maps.Keys(drivers)))
 	if err != nil {
-		logger.Error("startup failed", "err", err)
+		fmt.Fprintf(stderr, "startup failed: %v\n", err)
 		return 1
 	}
 	targets, err := buildTargets(cfg, timeout)
 	if err != nil {
-		logger.Error("startup failed", "err", err)
+		fmt.Fprintf(stderr, "startup failed: %v\n", err)
 		return 1
 	}
 	defer closeTargets(targets)
 
 	listener, err := listen(cfg.Listen)
 	if err != nil {
-		logger.Error("startup failed", "err", fmt.Errorf("listen %s: %w", cfg.Listen, err))
+		fmt.Fprintf(stderr, "startup failed: listen %s: %v\n", cfg.Listen, err)
 		return 1
 	}
 	return runHTTP(ctx, listener, targets, logger)
