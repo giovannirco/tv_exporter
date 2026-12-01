@@ -155,6 +155,10 @@ tv_muted{tv="living-room"} 0
 
 ## Docker
 
+Images for amd64 and arm64 are published at
+`ghcr.io/giovannirco/tv_exporter`: `latest` follows `main`, releases carry
+their version (`0.1.0`).
+
 ```sh
 docker build -t tv_exporter .
 docker run --rm -it -v /etc/tv_exporter:/etc/tv_exporter tv_exporter \
