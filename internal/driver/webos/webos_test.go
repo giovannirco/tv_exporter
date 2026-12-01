@@ -3,6 +3,7 @@ package webos_test
 import (
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"testing"
 	"time"
@@ -281,4 +282,190 @@ func permissions(m map[string]any) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+func closedLoopbackPort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func silentLoopbackListener(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []net.Conn
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			held = append(held, c)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = l.Close()
+		<-done
+		for _, c := range held {
+			_ = c.Close()
+		}
+	})
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func TestSnapshotReportsOffTVAsUnavailable(t *testing.T) {
+	opts := webos.Options{
+		Host:           "127.0.0.1",
+		Port:           closedLoopbackPort(t),
+		TLS:            true,
+		ClientKey:      webostest.ClientKey,
+		DialTimeout:    time.Second,
+		RequestTimeout: time.Second,
+		BackoffInitial: 50 * time.Millisecond,
+		BackoffMax:     time.Second,
+	}
+	c := newClient(t, opts)
+
+	_, err := snapshot(t, c)
+
+	if !errors.Is(err, driver.ErrUnavailable) {
+		t.Fatalf("error = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestSnapshotGivesUpDialingAfterDialTimeout(t *testing.T) {
+	opts := webos.Options{
+		Host:           "127.0.0.1",
+		Port:           silentLoopbackListener(t),
+		TLS:            true,
+		ClientKey:      webostest.ClientKey,
+		DialTimeout:    100 * time.Millisecond,
+		RequestTimeout: time.Second,
+		BackoffInitial: 50 * time.Millisecond,
+		BackoffMax:     time.Second,
+	}
+	c := newClient(t, opts)
+
+	start := time.Now()
+	_, err := snapshot(t, c)
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, driver.ErrUnavailable) {
+		t.Fatalf("error = %v, want ErrUnavailable", err)
+	}
+	if elapsed > time.Second {
+		t.Errorf("Snapshot took %s, want it bounded by the 100ms dial timeout", elapsed)
+	}
+}
+
+func TestSnapshotBacksOffAfterAFailedConnect(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.SetBooting(true)
+	opts := options(tv, webostest.ClientKey)
+	opts.BackoffInitial = 200 * time.Millisecond
+	c := newClient(t, opts)
+
+	if _, err := snapshot(t, c); err == nil {
+		t.Fatal("first Snapshot succeeded while the tv is booting")
+	}
+	_, err := snapshot(t, c)
+	if !errors.Is(err, driver.ErrUnavailable) {
+		t.Fatalf("Snapshot during backoff error = %v, want ErrUnavailable", err)
+	}
+	if tv.Connections() != 1 {
+		t.Fatalf("connections = %d, want 1: no dial while backing off", tv.Connections())
+	}
+
+	tv.SetBooting(false)
+	snapshotUntilOK(t, c)
+	if tv.Connections() != 2 {
+		t.Errorf("connections = %d, want 2", tv.Connections())
+	}
+}
+
+func TestSnapshotTimesOutAnUnansweredRequestAndReconnects(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.DeleteResponse("audio/getVolume")
+	opts := options(tv, webostest.ClientKey)
+	opts.RequestTimeout = 100 * time.Millisecond
+	c := newClient(t, opts)
+
+	start := time.Now()
+	_, err := snapshot(t, c)
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want a deadline error", err)
+	}
+	if errors.Is(err, driver.ErrUnavailable) {
+		t.Fatalf("error = %v, a timeout on a connected tv is not unavailability", err)
+	}
+	if elapsed > time.Second {
+		t.Errorf("Snapshot took %s, want it bounded by the 100ms request timeout", elapsed)
+	}
+
+	tv.SetResponse("audio/getVolume", map[string]any{"volumeStatus": map[string]any{"volume": 30}, "returnValue": true})
+	state := mustSnapshot(t, c)
+	assertInt(t, "VolumePercent", state.VolumePercent, 30)
+	if tv.Connections() != 2 {
+		t.Errorf("connections = %d, want 2: a timed out connection is replaced", tv.Connections())
+	}
+}
+
+func TestSnapshotIsBoundedByTheCallerContext(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	tv.DeleteResponse("audio/getVolume")
+	opts := options(tv, webostest.ClientKey)
+	opts.RequestTimeout = 10 * time.Second
+	c := newClient(t, opts)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := c.Snapshot(ctx)
+
+	if err == nil {
+		t.Fatal("Snapshot succeeded without a volume reply")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("Snapshot took %s, want it bounded by the 150ms caller deadline", elapsed)
+	}
+}
+
+func TestSnapshotReconnectsAfterTheConnectionDrops(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	c := newClient(t, options(tv, webostest.ClientKey))
+	mustSnapshot(t, c)
+
+	tv.DropConnections()
+	state := snapshotUntilOK(t, c)
+
+	assertString(t, "Model", state.Model, "OLED55C1")
+	if tv.Connections() != 2 {
+		t.Errorf("connections = %d, want 2", tv.Connections())
+	}
+}
+
+func TestSnapshotReusesTheConnection(t *testing.T) {
+	tv := webostest.NewTLS(t)
+	c := newClient(t, options(tv, webostest.ClientKey))
+
+	mustSnapshot(t, c)
+	mustSnapshot(t, c)
+
+	if tv.Connections() != 1 {
+		t.Errorf("connections = %d, want 1", tv.Connections())
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/giovannirco/tv_exporter/internal/driver"
 )
@@ -26,17 +27,23 @@ var (
 	powerStatesOff = []string{"Power Off", "Suspend", "Active Standby"}
 )
 
-func readState(ctx context.Context, c *conn) (driver.State, error) {
+func readState(ctx context.Context, c *conn, requestTimeout time.Duration) (driver.State, error) {
 	var s driver.State
 	readers := []func(context.Context, *conn, *driver.State) error{
 		readPower, readForegroundApp, readVolume, readMute, readSoftware, readSystem,
 	}
 	for _, read := range readers {
-		if err := read(ctx, c, &s); err != nil {
+		if err := readWithTimeout(ctx, c, &s, requestTimeout, read); err != nil {
 			return driver.State{}, err
 		}
 	}
 	return s, nil
+}
+
+func readWithTimeout(ctx context.Context, c *conn, s *driver.State, timeout time.Duration, read func(context.Context, *conn, *driver.State) error) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return read(ctx, c, s)
 }
 
 func query[T any](ctx context.Context, c *conn, uri string) (*T, error) {
