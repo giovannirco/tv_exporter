@@ -23,7 +23,7 @@ func Pair(ctx context.Context, opts PairOptions) (string, error) {
 	}
 	defer ws.CloseNow()
 
-	key, err := handshake(ctx, ws, &registration{signed: true, waitForPrompt: true})
+	key, err := handshake(ctx, ws, &registration{waitForPrompt: true})
 	if err != nil {
 		return "", fmt.Errorf("pair: %w", err)
 	}

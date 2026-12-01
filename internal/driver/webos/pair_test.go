@@ -65,20 +65,6 @@ func TestPairGivesUpWhenNobodyAnswersThePrompt(t *testing.T) {
 	}
 }
 
-func TestPairFallsBackToTheUnsignedManifest(t *testing.T) {
-	tv := webostest.NewTLS(t)
-	tv.SetRejectSigned(true)
-
-	key, err := pair(t, pairOptions(tv), 5*time.Second)
-	if err != nil {
-		t.Fatalf("Pair: %v", err)
-	}
-
-	if key != webostest.NewClientKey {
-		t.Errorf("key = %q, want the key the tv handed out", key)
-	}
-}
-
 func TestPairReportsOffTVAsUnavailable(t *testing.T) {
 	opts := webos.PairOptions{Host: "127.0.0.1", Port: closedLoopbackPort(t), TLS: true, DialTimeout: time.Second}
 

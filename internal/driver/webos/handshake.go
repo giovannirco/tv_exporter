@@ -21,7 +21,6 @@ var ErrPairingRejected = errors.New("pairing rejected on the tv")
 
 type registration struct {
 	clientKey     string
-	signed        bool
 	waitForPrompt bool
 }
 
@@ -61,15 +60,9 @@ func preRegistrationSystemInfo(ctx context.Context, ws *websocket.Conn) error {
 }
 
 func register(ctx context.Context, ws *websocket.Conn, reg *registration) (string, error) {
-	reply, err := sendRegister(ctx, ws, reg.clientKey, reg.signed)
+	reply, err := sendRegister(ctx, ws, reg.clientKey)
 	if err != nil {
 		return "", err
-	}
-	if reply.Type == "error" && reg.signed {
-		reply, err = retryUnsigned(ctx, ws, reg)
-		if err != nil {
-			return "", err
-		}
 	}
 	if reply.Type == "error" {
 		return "", fmt.Errorf("%w: %s", errRegistration, reply.Error)
@@ -80,19 +73,8 @@ func register(ctx context.Context, ws *websocket.Conn, reg *registration) (strin
 	return registeredKey(reply)
 }
 
-func retryUnsigned(ctx context.Context, ws *websocket.Conn, reg *registration) (message, error) {
-	reply, err := sendRegister(ctx, ws, reg.clientKey, false)
-	if err != nil {
-		return message{}, err
-	}
-	if reply.Type != "error" {
-		reg.signed = false
-	}
-	return reply, nil
-}
-
-func sendRegister(ctx context.Context, ws *websocket.Conn, clientKey string, signed bool) (message, error) {
-	msg := map[string]any{"type": "register", "id": registerID, "payload": registerPayload(clientKey, signed)}
+func sendRegister(ctx context.Context, ws *websocket.Conn, clientKey string) (message, error) {
+	msg := map[string]any{"type": "register", "id": registerID, "payload": registerPayload(clientKey)}
 	if err := writeMessage(ctx, ws, msg); err != nil {
 		return message{}, fmt.Errorf("register: %w", err)
 	}

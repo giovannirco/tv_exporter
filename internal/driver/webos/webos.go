@@ -29,7 +29,6 @@ type Client struct {
 
 	mu          sync.Mutex
 	conn        *conn
-	signed      bool
 	keyRejected bool
 	backoff     time.Duration
 	nextDial    time.Time
@@ -39,7 +38,7 @@ var _ driver.Driver = (*Client)(nil)
 
 // New returns a Client that connects on the first Snapshot.
 func New(opts Options) *Client {
-	return &Client{opts: opts, signed: true, backoff: opts.BackoffInitial}
+	return &Client{opts: opts, backoff: opts.BackoffInitial}
 }
 
 // Snapshot reads the TV's current state, connecting first if needed.
@@ -104,9 +103,7 @@ func (c *Client) connect(ctx context.Context) (*conn, error) {
 
 	handshakeCtx, cancel := context.WithTimeout(ctx, c.opts.RequestTimeout)
 	defer cancel()
-	reg := &registration{clientKey: c.opts.ClientKey, signed: c.signed}
-	_, err = handshake(handshakeCtx, ws, reg)
-	c.signed = reg.signed
+	_, err = handshake(handshakeCtx, ws, &registration{clientKey: c.opts.ClientKey})
 	if err != nil {
 		_ = ws.CloseNow()
 		c.keyRejected = errors.Is(err, ErrKeyRejected)

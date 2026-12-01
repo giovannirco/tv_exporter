@@ -27,7 +27,6 @@ const (
 
 	notFound   = "404 no such service or method"
 	bootError  = "400 prevent registering your device with TV"
-	signedErr  = "403 Pairing rejected: blacklisted certificate detected"
 	deniedErr  = "403 User denied access"
 	uriPrefix  = "ssap://"
 	helloReply = "hello"
@@ -61,7 +60,6 @@ type Server struct {
 	responses    map[string]map[string]any
 	pairing      Pairing
 	pairingDelay time.Duration
-	rejectSigned bool
 	booting      bool
 	frozen       bool
 	released     chan struct{}
@@ -144,13 +142,6 @@ func (s *Server) SetPairing(p Pairing, delay time.Duration) {
 	defer s.mu.Unlock()
 	s.pairing = p
 	s.pairingDelay = delay
-}
-
-// SetRejectSigned makes the TV reject a signed manifest, like newer firmware.
-func (s *Server) SetRejectSigned(reject bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.rejectSigned = reject
 }
 
 // SetBooting makes the TV reject every registration, like a TV still booting.
@@ -248,16 +239,12 @@ func (s *Server) respond(ctx context.Context, conn *websocket.Conn, msg Message)
 
 func (s *Server) register(ctx context.Context, conn *websocket.Conn, msg Message) error {
 	s.mu.Lock()
-	booting, rejectSigned, pairing, delay := s.booting, s.rejectSigned, s.pairing, s.pairingDelay
+	booting, pairing, delay := s.booting, s.pairing, s.pairingDelay
 	s.mu.Unlock()
 
-	manifest, _ := msg.Payload["manifest"].(map[string]any)
-	_, signed := manifest["signatures"]
 	switch {
 	case booting:
 		return sendError(ctx, conn, msg.ID, bootError)
-	case rejectSigned && signed:
-		return sendError(ctx, conn, msg.ID, signedErr)
 	case msg.Payload["client-key"] == ClientKey:
 		return send(ctx, conn, map[string]any{"type": "registered", "id": msg.ID, "payload": map[string]any{"client-key": ClientKey}})
 	}

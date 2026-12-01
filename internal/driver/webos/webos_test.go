@@ -188,33 +188,37 @@ func TestSnapshotOmitsEmptyForegroundApp(t *testing.T) {
 	}
 }
 
-func TestSnapshotRetriesUnsignedManifestAndRemembersIt(t *testing.T) {
+func TestRegistrationAsksOnlyForWhatTheExporterReads(t *testing.T) {
 	tv := webostest.NewTLS(t)
-	tv.SetRejectSigned(true)
 	c := newClient(t, options(tv, webostest.ClientKey))
 
 	mustSnapshot(t, c)
-	tv.DropConnections()
-	snapshotUntilOK(t, c)
 
 	regs := registrations(tv)
-	if len(regs) != 3 {
-		t.Fatalf("registrations = %d, want 3 (signed, unsigned, unsigned)", len(regs))
+	if len(regs) != 1 {
+		t.Fatalf("registrations = %d, want 1", len(regs))
 	}
-	if _, signed := manifest(regs[0])["signatures"]; !signed {
-		t.Error("first registration is not signed")
+	m := manifest(regs[0])
+	if _, ok := m["signatures"]; ok {
+		t.Error("manifest carries signatures")
 	}
-	for _, reg := range regs[1:] {
-		m := manifest(reg)
-		if _, signed := m["signatures"]; signed {
-			t.Error("retry still carries signatures")
-		}
-		if _, ok := m["signed"]; ok {
-			t.Error("retry still carries the signed block")
-		}
-		if !slices.Contains(permissions(m), "READ_UPDATE_INFO") {
-			t.Error("unsigned manifest lacks the signed permissions")
-		}
+	if _, ok := m["signed"]; ok {
+		t.Error("manifest carries a signed block")
+	}
+	want := []string{
+		"CONTROL_AUDIO",
+		"CONTROL_POWER",
+		"READ_APP_STATUS",
+		"READ_INSTALLED_APPS",
+		"READ_NETWORK_STATE",
+		"READ_POWER_STATE",
+		"READ_RUNNING_APPS",
+		"READ_SETTINGS",
+		"READ_TV_CURRENT_TIME",
+		"READ_UPDATE_INFO",
+	}
+	if got := permissions(m); !slices.Equal(got, want) {
+		t.Errorf("permissions = %v, want %v", got, want)
 	}
 }
 

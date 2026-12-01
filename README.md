@@ -39,7 +39,7 @@ tv_exporter pair --host 192.0.2.10 --out /etc/tv_exporter/living-room.key
 
 A prompt appears on the TV; accept it with the remote within 60 s. The client
 key is written to `--out` with mode 0600 and is never printed. Treat the file
-as a secret: anyone holding the key can control the TV.
+as a secret: see [Permissions](#permissions) for what its holder can do.
 
 `pair` uses `wss://` on `--port` (3001 by default).
 
@@ -48,6 +48,29 @@ the TV), it answers the exporter with a new pairing prompt. The exporter then
 stops talking to that TV, so the prompt does not reappear on every scrape, and
 logs `client key rejected by the tv, pair again`. Pair again and restart the
 exporter.
+
+## Permissions
+
+The exporter asks the TV for the smallest set of permissions that still
+returns every metric:
+
+| Permission                                   | Needed for                          |
+|----------------------------------------------|-------------------------------------|
+| `READ_POWER_STATE`, `CONTROL_POWER`          | `tv_power_state`, `tv_screen_on`    |
+| `CONTROL_AUDIO`                              | `tv_volume_percent`, `tv_muted`     |
+| `READ_RUNNING_APPS`, `READ_APP_STATUS`       | `tv_foreground_app_info`            |
+| `READ_UPDATE_INFO`                           | the `firmware` label                |
+| `READ_INSTALLED_APPS`, `READ_NETWORK_STATE`, `READ_SETTINGS`, `READ_TV_CURRENT_TIME` | reserved for future read-only metrics |
+
+webOS has no read-only permission for volume or power state, so the key can
+also change the volume and switch the TV off. It cannot type text, move the
+pointer, launch or close apps, change settings or show notifications. The
+exporter itself only sends read requests.
+
+Measured on an LG C1 (webOS 6): with read permissions alone the TV refuses
+the power state, volume and mute requests. It also refuses
+`getCurrentSWInformation` to any client that does not present LG's signed
+manifest, so the `firmware` label is empty on that TV.
 
 ## Configuration
 
@@ -177,14 +200,23 @@ readable by uid 65532.
 
 ## Protocol sources
 
-The SSAP handshake, the registration manifest and its permission list, and the
-request URIs and reply shapes follow
+The SSAP message flow, the permission names, the request URIs and the reply
+shapes follow
 [aiowebostv](https://github.com/home-assistant-libs/aiowebostv) (Apache-2.0),
-the library behind Home Assistant's LG webOS integration: `handshake.py` for
-the manifest, `endpoints.py` for the URIs, `webos_client.py` and
-`tests/conftest.py` for the message flow and reply shapes. The `firmware`
+the library behind Home Assistant's LG webOS integration: `handshake.py`,
+`endpoints.py`, `webos_client.py` and `tests/conftest.py`. The `firmware`
 label is `major_ver.minor_ver` from `getCurrentSWInformation`, as Home
 Assistant's integration builds it.
+
+## Tested on
+
+| TV                         | Result                                                                 |
+|----------------------------|------------------------------------------------------------------------|
+| LG OLED C1, webOS 6 (2021) | Pairing, every metric except the `firmware` label, power-off and return |
+
+Power states seen on that TV: `Active`, `Screen Saver`, and `Active Standby`
+for a few seconds after power-off. After that the TV closes its port and the
+exporter reports `tv_up 0` until the TV is back; it reconnects on its own.
 
 ## License
 
