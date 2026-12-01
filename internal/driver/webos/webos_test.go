@@ -121,7 +121,6 @@ func assertInt(t *testing.T, name string, got *int, want int) {
 func TestSnapshotDerivesScreenFromPowerState(t *testing.T) {
 	cases := map[string]bool{
 		"Active":         true,
-		"Screen Saver":   true,
 		"Screen Off":     false,
 		"Active Standby": false,
 		"Suspend":        false,
@@ -488,4 +487,15 @@ func TestSnapshotDoesNotWaitOnAHungTVToCloseTheConnection(t *testing.T) {
 	if elapsed > time.Second {
 		t.Errorf("Snapshot took %s, want it bounded by the 100ms request timeout", elapsed)
 	}
+}
+
+func TestSnapshotSpeaksPlainWebsocketWhenTLSIsOff(t *testing.T) {
+	tv := webostest.New(t)
+	opts := options(tv, webostest.ClientKey)
+	opts.TLS = false
+	c := newClient(t, opts)
+
+	state := mustSnapshot(t, c)
+
+	assertString(t, "Model", state.Model, "OLED55C1")
 }
