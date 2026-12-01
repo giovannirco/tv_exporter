@@ -1,0 +1,9 @@
+listen: ":9805"
+
+tvs:
+  - name: living-room
+    driver: webos
+    host: 192.0.2.10
+    port: 3001
+    tls: true
+    client_key_file: /etc/tv_exporter/living-room.key
