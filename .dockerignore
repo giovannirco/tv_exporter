@@ -1,0 +1,5 @@
+.git
+.github
+*.key
+config.yaml
+/tv_exporter
